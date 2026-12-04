@@ -179,11 +179,24 @@ void Cursor_InstallHooks() {
     if (p) o_HandleMouseMove = (MouseMove_t)Hook_Create((uintptr_t)p - G::base + 0x140000000ULL, (void*)hk_HandleMouseMove, "CGuiMan::HandleMouseMove");
 }
 
+// The game turns the camera while the mouse pointer rests at a screen edge (camera.edge-turning, kept at
+// +0x4c of the client options the app's internals point to first). With the pointer hidden for the pad a
+// nudged mouse would sit unseen at the edge and spin the camera, so edge turning is off while it is hidden.
+static int g_edgeTurnSaved = -1;
+static void EdgeTurning(bool allow) {
+    void* in = Internal();
+    char* opt = in ? F<char*>(in, 0) : nullptr;
+    if (!opt || !Readable(opt + 0x4c, 4)) return;
+    int& on = *(int*)(opt + 0x4c);
+    if (!allow && g_edgeTurnSaved < 0) { g_edgeTurnSaved = on; on = 0; }
+    else if (allow && g_edgeTurnSaved >= 0) { on = g_edgeTurnSaved; g_edgeTurnSaved = -1; }
+}
+
 void Cursor_SetMouseVisible(bool vis) {
     void* g = GM();
     if (!g) return;
-    if (vis && g_mouseHidden && fShowMouse) { fShowMouse(g); g_mouseHidden = false; }
-    if (!vis && !g_mouseHidden && fHideMouse) { fHideMouse(g); g_mouseHidden = true; }
+    if (vis && g_mouseHidden && fShowMouse) { fShowMouse(g); g_mouseHidden = false; EdgeTurning(true); }
+    if (!vis && !g_mouseHidden && fHideMouse) { fHideMouse(g); g_mouseHidden = true; EdgeTurning(false); }
 }
 
 // game panels that need the cursor are open?
