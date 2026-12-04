@@ -74,8 +74,10 @@ const char* STEPS[] = {"GenderButton", "RaceButton", "PortraitButton", "ClassBut
 struct Step { void* b = nullptr; std::string label; bool done = false, en = false, next = false; };
 std::vector<Step> g_steps;
 // portrait picker (CCharacterPortraitPanel): CGuiPortraitSelect at +0x378, resrefs (17 bytes) +0x408 / count +0x410,
-// its tab set at +0xf0 (selected index at tab set +0x10)
-const size_t PORT_Select = 0x378, PS_Refs = 0x408, PS_Count = 0x410, PS_Tabs = 0xf0;
+// first row shown +0x4c4. Only 4 rows of 6 have buttons: its tab set (+0xf0: buttons +0x18, count +0x20, selected
+// +0x10, the panel's handler +0/+8) picks among the rows shown, so portrait i = row * 6 + button.
+const size_t PORT_Select = 0x378, PS_Refs = 0x408, PS_Count = 0x410, PS_Tabs = 0xf0, PS_TopRow = 0x4c4;
+const int PS_Cols = 6;
 int g_picCur = 0;
 void BuildPortraits(Model& m) {
     char* ps = (char*)m.panel + PORT_Select;
@@ -83,13 +85,29 @@ void BuildPortraits(Model& m) {
     char* refs = F<char*>(ps, PS_Refs);
     if (n < 0 || n > 5000 || !refs || !Readable(refs, (size_t)n * 17)) return;
     for (int i = 0; i < n; i++) { char r[17] = {}; memcpy(r, refs + i * 17, 16); m.pics.push_back(r); }
-    m.picSel = F<int>(ps + PS_Tabs, 0x10);
+    int sel = F<int>(ps + PS_Tabs, 0x10);
+    m.picSel = sel >= 0 ? sel + PS_Cols * F<int>(ps, PS_TopRow) : -1;
     m.portraits = true;
 }
 void PickPortrait(int i) {
+    char* ps = (char*)g_m.panel + PORT_Select;
+    char* tabs = ps + PS_Tabs;
+    int n = F<int>(ps, PS_Count), buttons = F<int>(tabs, 0x20);
+    if (i < 0 || i >= n || buttons < PS_Cols) return;
+    // scroll the game's list so the portrait is on a row that has a button, then press that button
+    int rows = buttons / PS_Cols, lastTop = std::max(0, (n + PS_Cols - 1) / PS_Cols - rows);
+    int top = std::min(i / PS_Cols, lastTop);
+    *(int*)(ps + PS_TopRow) = top;
+    int b = i - top * PS_Cols;
+    if (b < 0 || b >= buttons) return;
     typedef void (*tab_t)(void*, int);
     static tab_t fTab = (tab_t)GetProcAddress(GetModuleHandleA(nullptr), "?HandleTabClick@CGuiTabSet@@IEAAXH@Z");
-    if (fTab) fTab((char*)g_m.panel + PORT_Select + PS_Tabs, i);
+    if (fTab) fTab(tabs, b);
+    // the tab set calls the panel only when the button changes: the same button on another row is another portrait
+    typedef void (*pick_t)(void*, int);
+    void* obj = F<void*>(tabs, 0);
+    pick_t fPick = F<pick_t>(tabs, 8);
+    if (obj && fPick) fPick(obj, b);
 }
 void BuildSteps(void* panel) {
     g_steps.clear();
