@@ -121,7 +121,10 @@ static uint32_t DecodeDDS(const std::vector<uint8_t>& v, int& w, int& h) {
     return UploadDXT(d + 20, v.size() - 20, ww, hh, bpp == 4, w, h);
 }
 
-static uint32_t DecodeTGA(const std::vector<uint8_t>& v, int& w, int& h) {
+// the game reads every TGA bottom row first and ignores the origin bits; so do we, or portraits saved
+// with a top-left origin flag would show the other way up than in the game
+static uint32_t DecodeTGA(std::vector<uint8_t>& v, int& w, int& h) {
+    if (v.size() > 18) v[17] &= ~0x30;
     int n = 0;
     unsigned char* px = stbi_load_from_memory(v.data(), (int)v.size(), &w, &h, &n, 4);
     if (!px) return 0;
