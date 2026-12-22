@@ -17,6 +17,11 @@ OpenGL on Vulkan instead, see the separate NWNZink package.
 More in [`screenshots/`](screenshots): conversation, action wheel, inventory, character sheet, quickbar,
 journal, map, system menu and the death screen, in several areas of the original campaign (1080p).
 
+The HUD will set itself to "Narrow Screen Mode" if your window width is detected to be low.
+This is mostly meant for split-screen coop play using Nucleus Coop or PartyDeck.
+
+![Narrow Screen mode](screenshots/16-NarrowScreenMode.jpg)
+
 ## Install
 
 1. Copy `version.dll` and `NWNPad.ini` into `Neverwinter Nights - Enhanced Edition\bin\win32`

@@ -35,7 +35,7 @@ const char* HANDLED[] = {"CCharacterClassPanel", "CCharacterLevelUpAbilitiesPane
                          "CCharacterSchoolsPanel", "CCharacterDomainPanel", "CCharacterFamiliarPanel",
                          "CCharacterPackagesPanel", "CCharacterLevelUpSummaryPanel", "CCharacterRacePanel",
                          "CCharacterSexPanel", "CCharacterAlignmentPanel", "CCharacterGenerationPanel",
-                         "CCharacterPortraitPanel", "CCharacterInfoPanel"};
+                         "CCharacterInfoPanel"};
 
 enum Kind { K_INFO, K_OTHER, K_CLASS, K_SKILL, K_FEAT, K_SPELL, K_DOMAIN, K_RACE, K_SCHOOL, K_FAMILIAR, K_PACKAGE };
 
@@ -59,6 +59,7 @@ struct Model {
     bool menu = false;                                    // only buttons: shown as a menu
     bool portraits = false;                               // portrait picker
     std::vector<std::string> pics; int picSel = -1;
+    int picMax = 0;                                       // portraits the game has a tab for
 };
 
 Model g_m;
@@ -84,6 +85,11 @@ void BuildPortraits(Model& m) {
     if (n < 0 || n > 5000 || !refs || !Readable(refs, (size_t)n * 17)) return;
     for (int i = 0; i < n; i++) { char r[17] = {}; memcpy(r, refs + i * 17, 16); m.pics.push_back(r); }
     m.picSel = F<int>(ps + PS_Tabs, 0x10);
+    // PickPortrait clicks tab i of the game's tab set: clicking past the last tab crashes the game
+    int tabs = F<int>(ps + PS_Tabs, 0x20);                // CGuiTabSet count (array +0x18 / count +0x20)
+    m.picMax = tabs > 0 && tabs < n ? tabs : n;
+    static int lastN = -1, lastTabs = -1;
+    if (n != lastN || tabs != lastTabs) { Log("portraits: %d in list, %d tabs, selected %d", n, tabs, m.picSel); lastN = n; lastTabs = tabs; }
     m.portraits = true;
 }
 void PickPortrait(int i) {
@@ -459,7 +465,7 @@ bool CharPanel_Input() {
         if (g_pad.Repeat(PB_DUP) || g_pad.Repeat(PB_LUP)) c -= COLS;
         if (g_pad.Repeat(PB_RB)) c += COLS * 3;
         if (g_pad.Repeat(PB_LB)) c -= COLS * 3;
-        if (n) { c = std::max(0, std::min(n - 1, c)); if (c != g_picCur) { g_picCur = c; PickPortrait(c); } }
+        if (n) { c = std::max(0, std::min(m.picMax - 1, c)); if (c != g_picCur) { g_picCur = c; PickPortrait(c); } }
         if (n && (g_pad.Pressed(PB_A) || g_pad.Pressed(PB_START))) { if (m.picSel != g_picCur) PickPortrait(g_picCur); Press(Button("OkButton")); }
         if (g_pad.Pressed(PB_B)) Press(Button("CancelButton"));
         return true;
@@ -590,7 +596,7 @@ void CharPanel_Draw() {
     lastShade = (int)((m.menu || !Player() ? 235 : 140) * a);
     R::Rect(0, 0, (float)W(), (float)H(), Col(0, 0, 0, lastShade));
     float w = fminf(px(1600), W() - px(60));
-    float h = fminf(px(880), H() - px(150));
+    float h = fminf(px(R::Narrow(w) ? 1060 : 880), H() - px(150));
     float x = (W() - w) * 0.5f, y = (H() - h) * 0.5f - px(30);
     UIK::Panel(x, y, w, h, px(20), a);
     std::string title = m.title;
@@ -647,7 +653,8 @@ void CharPanel_Draw() {
         RoundRect(lx, ly, pw, ph, px(12), Col(20, 17, 14, (int)(200 * a)));
         if (bt) ImageRounded(bt, lx, ly, pw, ph, px(12), Col(255, 255, 255).alpha(a), 0, 0, 1, 0.78125f);
         RoundRectBorder(lx, ly, pw, ph, px(12), px(1.5f), Theme::Line.alpha(a));
-        char cnt[32]; snprintf(cnt, sizeof cnt, "%d / %d", g_picCur + 1, n);
+        char cnt[32]; if (m.picMax < n) snprintf(cnt, sizeof cnt, "%d / %d (limit %d)", g_picCur + 1, n, m.picMax);
+        else snprintf(cnt, sizeof cnt, "%d / %d", g_picCur + 1, n);
         TextCentered(FONT_BODY, px(18), lx + pw * 0.5f, ly + ph + px(14), cnt, Theme::TextDim.alpha(a));
         PushClip(gx - px(4), gy - px(4), gw + px(8), gh + px(8));
         int loads = 0;
@@ -670,7 +677,7 @@ void CharPanel_Draw() {
         UIK::Scrollbar(x + w - px(24), gy, gh, top, visRows, rows);
     } else if (m.menu) {
         // creation hub: the steps in order, the character so far on the right
-        float rowH = px(64), cw = px(600);
+        float rowH = px(64), cw = px(R::Narrow(w) ? 440 : 600);
         for (int i = 0; i < (int)g_steps.size(); i++) {
             const Step& st = g_steps[i];
             float ry = ly + i * rowH;
@@ -780,10 +787,10 @@ void CharPanel_Draw() {
         std::string d = Describe();
         if (d != g_descKey) { g_descKey = d; g_descScroll = 0; }
         PushClip(dx + px(10), dy + px(10), dw - px(20), dh - px(20));
-        float full = TextWrap(FONT_BODY, px(19), 0, 0, dw - px(44), d.c_str(), Theme::Text, 0, 1.25f, true);
+        float full = TextWrap(FONT_BODY, ReadPx(19), 0, 0, dw - px(44), d.c_str(), Theme::Text, 0, 1.25f, true);
         float maxS = fmaxf(0.0f, full - dh + px(30));
         g_descScroll = fminf(fmaxf(g_descScroll, 0.0f), maxS);
-        TextWrap(FONT_BODY, px(19), dx + px(20), dy + px(16) - g_descScroll, dw - px(44), d.c_str(), Theme::Text.alpha(0.92f * a), 0, 1.25f);
+        TextWrap(FONT_BODY, ReadPx(19), dx + px(20), dy + px(16) - g_descScroll, dw - px(44), d.c_str(), Theme::Text.alpha(0.92f * a), 0, 1.25f);
         PopClip();
         if (maxS > 0) { float t2 = dh * dh / full; RoundRect(dx + dw - px(10), dy + (dh - t2) * (g_descScroll / maxS), px(4), t2, px(2), Theme::GoldDim.alpha(a)); }
     }

@@ -21,6 +21,7 @@ void Config_Load(const char* ini) {
     c.newDialog = geti("Interface", "GamepadDialogue", 1, ini);
     c.newMenus = geti("Interface", "GamepadMenus", 1, ini);
     c.uiScale = getf("Interface", "Scale", 0.0f, ini);
+    c.hudScale = getf("Interface", "HudScale", 0.0f, ini);
     c.codepage = geti("Interface", "CodePage", 0, ini);
     c.hideCursorWithPad = geti("Interface", "HideMouseCursor", 1, ini);
     c.deadzoneL = getf("Controls", "DeadzoneLeft", 0.24f, ini);

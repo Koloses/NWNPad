@@ -144,10 +144,14 @@ PadGlyph GlyphFor(uint32_t b) {
 }  // namespace UIK
 
 void UI_DrawHints(const HintItem* items, int n, float a) {
-    float size = px(30);
-    float gap = px(28);
-    float total = 0;
-    for (int i = 0; i < n; i++) total += UIK::HintWidth(items[i].g, items[i].label, size) + (i ? gap : 0);
+    float size, gap, total, old = S();
+    for (int pass = 0;; pass++) {
+        size = px(30); gap = px(28); total = 0;
+        for (int i = 0; i < n; i++) total += UIK::HintWidth(items[i].g, items[i].label, size) + (i ? gap : 0);
+        float room = W() - px(16);
+        if (pass || total + px(48) <= room) break;
+        SetScale(S() * room / (total + px(48)));
+    }
     float h = size + px(20);
     float x = (W() - total) * 0.5f, y = H() - h - px(18);
     RoundRect(x - px(24), y, total + px(48), h, h * 0.5f, Col(12, 10, 9, (int)(200 * a)));
@@ -155,6 +159,7 @@ void UI_DrawHints(const HintItem* items, int n, float a) {
     for (int i = 0; i < n; i++) {
         x += UIK::Hint(items[i].g, items[i].label, x, y + px(10), size, a) + gap;
     }
+    SetScale(old);
 }
 
 void UIK::QuestBang(float x, float y, float h, bool dim, float alpha) {

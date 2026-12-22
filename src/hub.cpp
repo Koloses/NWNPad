@@ -566,10 +566,15 @@ std::string Fmt(const char* f, int v) { char b[64]; snprintf(b, sizeof b, f, v);
 void DrawTabs(float x, float y, float w, float a) {
     float fs = px(26);
     float gap = px(46);
-    float total = 0;
-    for (int i = 0; i < NTABS; i++) total += TextWidth(FONT_TITLE, fs, TABS[i].name) + (i ? gap : 0);
-    float tx = x + (w - total) * 0.5f;
     float gs = px(30);
+    float total = 0;
+    for (int k = 0; k < 10; k++) {
+        total = 0;
+        for (int i = 0; i < NTABS; i++) total += TextWidth(FONT_TITLE, fs, TABS[i].name) + (i ? gap : 0);
+        if (total + 2 * (gap + gs * 1.45f) <= w - px(20)) break;
+        fs *= 0.95f; gap *= 0.85f;
+    }
+    float tx = x + (w - total) * 0.5f;
     UIK::Glyph(GL_LB, tx - gap - gs * 1.45f, y + px(2), gs, a);
     for (int i = 0; i < NTABS; i++) {
         float tw = TextWidth(FONT_TITLE, fs, TABS[i].name);
@@ -605,9 +610,12 @@ void DrawSlotTile(float x, float y, float s, int slot, bool sel, float a) {
 void DrawInventory(float x, float y, float w, float h, float a) {
     void* pl = Player();
     Refresh();
+    // narrow panel: equipment and backpack on top, details across the bottom
+    bool narrow = R::Narrow(w);
+    float topH = narrow ? fminf(px(560), h - px(300)) : h;
     // --- equipment
     float gap = px(12);
-    float avail = h - px(58) - px(20);
+    float avail = topH - px(58) - px(20);
     float tile = fminf(px(108), (avail - gap * (GRID_R - 1)) / GRID_R);
     float ew = tile * GRID_C + gap * (GRID_C - 1);
     float ex = x + px(36), ey = y + px(18);
@@ -629,11 +637,11 @@ void DrawInventory(float x, float y, float w, float h, float a) {
         TextCentered(FONT_BODY_BOLD, px(22), cx, gy + tile * 0.58f, Fmt("%d", Inv::Gold(pl)).c_str(), Theme::Gold.alpha(a));
     }
 
-    // --- details column
-    float dw = px(400);
+    // --- details column (or bottom pane)
+    float dw = narrow ? w - px(72) : px(400);
     float dx = x + w - dw - px(36);
     // --- backpack list
-    float lx = ex + ew + px(40), lw = dx - lx - px(30);
+    float lx = ex + ew + (narrow ? px(30) : px(40)), lw = narrow ? x + w - px(36) - lx : dx - lx - px(30);
     float ly = y + px(18);
     std::string title = HS.filterSlot >= 0 ? std::string("Backpack  ·  ") + Inv::SlotName(HS.filterSlot)
                       : HS.sortMode ? std::string("Backpack  ·  by ") + SORT_NAMES[HS.sortMode] : std::string("Backpack");
@@ -674,7 +682,7 @@ void DrawInventory(float x, float y, float w, float h, float a) {
         }
     }
     ly += px(40);
-    float lh = h - (ly - y) - px(20);
+    float lh = topH - (ly - y) - px(narrow ? 4 : 20);
     int n = (int)g_list.size();
     RoundRect(lx, ly, lw, lh, px(12), Col(8, 7, 6, (int)(120 * a)));
     if (HS.grid) {
@@ -760,9 +768,8 @@ void DrawInventory(float x, float y, float w, float h, float a) {
     }
 
     // --- details
-    float dy = y + px(18);
-    SectionTitle(dx, dy, "Details", a);
-    dy += px(40);
+    float dy = y + (narrow ? topH + px(6) : px(18));
+    if (!narrow) { SectionTitle(dx, dy, "Details", a); dy += px(40); }
     RoundRect(dx, dy, dw, h - (dy - y) - px(20), px(12), Col(8, 7, 6, (int)(120 * a)));
     const InvItem* it = Selected();
     float cy = dy + px(20);
@@ -773,7 +780,9 @@ void DrawInventory(float x, float y, float w, float h, float a) {
         float ix = dx + px(18), iy = cy;
         RoundRect(ix, iy, is + px(16), is + px(16), px(12), Col(0, 0, 0, (int)(90 * a)));
         Inv::DrawIcon(*it, ix + px(8), iy + px(8), is, a);
-        float tx = ix + is + px(32), tw = dx + dw - px(18) - tx;
+        // narrow: header in a left column, description and actions to its right
+        float headW = narrow ? px(320) : dw;
+        float tx = ix + is + px(32), tw = dx + headW - px(18) - tx;
         float ty = iy + px(2);
         ty += TextWrap(FONT_TITLE, px(23), tx, ty, tw, it->name.c_str(), Theme::Gold.alpha(a)) + px(4);
         Text(FONT_BODY, px(18), tx, ty, it->typeName.c_str(), Theme::TextDim.alpha(a)); ty += px(26);
@@ -788,31 +797,35 @@ void DrawInventory(float x, float y, float w, float h, float a) {
             std::string fits;
             for (int s = 0; s < ES_COUNT_PLAYER; s++)
                 if (it->equipMask & (1u << s)) { if (!fits.empty()) fits += ", "; fits += Inv::SlotName(s); }
-            cy += TextWrap(FONT_BODY, px(17), dx + px(20), cy, dw - px(40), ("Fits: " + fits).c_str(), Theme::TextFaint.alpha(a)) + px(8);
+            cy += TextWrap(FONT_BODY, ReadPx(17), dx + px(20), cy, headW - px(40), ("Fits: " + fits).c_str(), Theme::TextDim.alpha(a)) + px(8);
         }
-        RoundRect(dx + px(18), cy, dw - px(36), px(1), 0, Theme::Line.alpha(0.4f * a));
-        cy += px(12);
+        float ox = narrow ? dx + headW : dx, ow = narrow ? dw - headW : dw;
+        if (narrow) cy = dy + px(14);
+        else {
+            RoundRect(dx + px(18), cy, dw - px(36), px(1), 0, Theme::Line.alpha(0.4f * a));
+            cy += px(12);
+        }
         // description (examine text), right stick scrolls
         float dh = bottom - px(56) - cy;
         const std::string* d = Describe_Get(it->id);
         if (HS.descId != it->id) { HS.descId = it->id; HS.descScroll = 0; }
-        PushClip(dx + px(10), cy, dw - px(20), dh);
+        PushClip(ox + px(10), cy, ow - px(20), dh);
         if (d) {
-            float full = TextWrap(FONT_BODY, px(18), 0, 0, dw - px(44), d->c_str(), Theme::Text, 0, 1.2f, true);
+            float full = TextWrap(FONT_BODY, ReadPx(18), 0, 0, ow - px(44), d->c_str(), Theme::Text, 0, 1.2f, true);
             float maxS = fmaxf(0.0f, full - dh + px(10));
             HS.descScroll = fminf(fmaxf(HS.descScroll, 0.0f), maxS);
-            TextWrap(FONT_BODY, px(18), dx + px(20), cy - HS.descScroll, dw - px(44), d->c_str(), Theme::Text.alpha(0.92f * a), 0, 1.2f);
+            TextWrap(FONT_BODY, ReadPx(18), ox + px(20), cy - HS.descScroll, ow - px(44), d->c_str(), Theme::Text.alpha(0.92f * a), 0, 1.2f);
             if (maxS > 0) {
                 float th2 = dh * dh / full;
-                RoundRect(dx + dw - px(14), cy + (dh - th2) * (HS.descScroll / maxS), px(4), th2, px(2), Theme::GoldDim.alpha(a));
+                RoundRect(ox + ow - px(14), cy + (dh - th2) * (HS.descScroll / maxS), px(4), th2, px(2), Theme::GoldDim.alpha(a));
             }
         } else {
-            Text(FONT_BODY, px(18), dx + px(20), cy, "...", Theme::TextFaint.alpha(a));
+            Text(FONT_BODY, px(18), ox + px(20), cy, "...", Theme::TextFaint.alpha(a));
         }
         PopClip();
         // primary action
         float ay = bottom - px(44);
-        float ax = dx + px(20);
+        float ax = ox + px(20);
         const char* act = HS.focus == 0 ? "Unequip" : (HS.filterSlot >= 0 || Inv::BestSlot(pl, *it) >= 0) ? "Equip" : Inv::IsContainer(*it) ? "Open" : "Use";
         ax += UIK::Hint(GL_A, act, ax, ay, px(28), a) + px(24);
         ax += UIK::Hint(GL_X, "Actions", ax, ay, px(28), a) + px(24);
@@ -821,7 +834,7 @@ void DrawInventory(float x, float y, float w, float h, float a) {
         int s = GRID[HS.gr][HS.gc];
         TextCentered(FONT_TITLE, px(26), dx + dw * 0.5f, cy + px(40), Inv::SlotName(s), Theme::GoldDim.alpha(a));
         TextCentered(FONT_BODY, px(20), dx + dw * 0.5f, cy + px(84), "Empty slot", Theme::TextFaint.alpha(a));
-        UIK::Hint(GL_A, "Choose item", dx + px(28), y + h - px(20) - px(80), px(30), a);
+        UIK::Hint(GL_A, "Choose item", dx + px(28), y + h - px(20) - px(narrow ? 50 : 80), px(30), a);
     }
     DrawMenu(x, y, w, h, a);
 }
@@ -847,8 +860,10 @@ std::string Signed(int v) { char b[16]; snprintf(b, sizeof b, "%+d", v); return 
 // one scrolling list with a description of the selected entry on the right (skills, feats)
 void DrawSheetList(float x, float y, float w, float h, float a, const std::vector<std::pair<std::string, std::string>>& rows,
                    const std::string& desc, const char* empty) {
-    float lw = w * 0.52f, rowH = px(40);
-    int vis = std::max(1, (int)((h - px(10)) / rowH));
+    bool stack = w < px(900);
+    float lh = stack ? h * 0.5f : h;
+    float lw = stack ? w - px(30) : w * 0.52f, rowH = px(40);
+    int vis = std::max(1, (int)((lh - px(10)) / rowH));
     int n = (int)rows.size();
     if (n == 0) { Text(FONT_BODY, px(22), x, y + px(10), empty, Theme::TextFaint.alpha(a)); return; }
     HS.chSel = std::max(0, std::min(HS.chSel, n - 1));
@@ -863,13 +878,14 @@ void DrawSheetList(float x, float y, float w, float h, float a, const std::vecto
         TextRight(FONT_BODY_BOLD, px(21), x + lw, ry + px(2), rows[i].second.c_str(), Theme::Text.alpha(a));
     }
     if (n > vis) {                                      // scroll bar
-        float bh = h * vis / n, by = y + (h - bh) * HS.chScroll / std::max(1, n - vis);
+        float bh = lh * vis / n, by = y + (lh - bh) * HS.chScroll / std::max(1, n - vis);
         RoundRect(x + lw + px(18), by, px(3), bh, px(2), Theme::Line.alpha(0.6f * a));
     }
-    float dx = x + lw + px(50), dw = w - lw - px(50);
+    float dx = stack ? x : x + lw + px(50), dw = stack ? w : w - lw - px(50);
+    if (stack) { y += lh + px(10); h -= lh + px(10); }
     Text(FONT_TITLE, px(26), dx, y, rows[HS.chSel].first.c_str(), Theme::Gold.alpha(a));
     PushClip(dx, y + px(44), dw, h - px(44));
-    TextWrap(FONT_BODY, px(19), dx, y + px(46) - HS.descScroll, dw, desc.c_str(), Theme::TextDim.alpha(a));
+    TextWrap(FONT_BODY, ReadPx(19), dx, y + px(46) - HS.descScroll, dw, desc.c_str(), Theme::TextDim.alpha(a));
     PopClip();
 }
 
@@ -902,7 +918,9 @@ void DrawCharacter(float x, float y, float w, float h, float a) {
     // identity + page selector
     float ix = pxl + pw + px(40), iw = w - (ix - x) - px(40);
     float iy = y + px(20);
-    Text(FONT_TITLE, px(36), ix, iy, c.name.c_str(), Theme::Gold.alpha(a));
+    bool narrow = R::Narrow(w);
+    TextFit(FONT_TITLE, px(36), ix, iy, iw, c.name.c_str(), Theme::Gold.alpha(a));
+    if (narrow) iy += px(46);                 // page selector under the name
     {
         static const char* P[3] = {"Overview", "Skills", "Feats"};
         float tx = ix + iw;
@@ -963,7 +981,7 @@ void DrawCharacter(float x, float y, float w, float h, float a) {
     L(1, 1, "Reflex", c.sheet ? Signed(c.ref) : "-");
     L(2, 1, "Will", c.sheet ? Signed(c.will) : "-");
     L(3, 1, "Spell resistance", std::to_string(c.sr));
-    L(4, 1, "Spell failure / check penalty", Fmt("%d%%", c.asf) + "  /  " + (c.acp ? Fmt("-%d", c.acp) : std::string("0")));
+    L(4, 1, narrow ? "Spell failure" : "Spell failure / check penalty", Fmt("%d%%", c.asf) + "  /  " + (c.acp ? Fmt("-%d", c.acp) : std::string("0")));
     iy += rh * 5 + px(14);
     if (!c.attackOff.empty()) { StatLine(ix, iy, cw, "Gold", std::to_string(c.gold), a); iy += rh; }
     // effects: icon and name, as many as fit
@@ -998,6 +1016,13 @@ void DrawBinding(int slot, float cx, float y, float size, float a) {
     else if (mod == 3) tw = size * 1.45f * 2 + plus * 2 + px(16) + gw;
     else tw = gw;
     float x = cx - tw * 0.5f;
+    if (mod == 3 && size < px(24)) {          // narrow: LT + RT on a line above the button
+        float tx = cx - (size * 2.9f + px(4)) * 0.5f, ty = y - size - px(3);
+        tx += UIK::Glyph(GL_LT, tx, ty, size, a) + px(4);
+        UIK::Glyph(GL_RT, tx, ty, size, a);
+        UIK::Glyph((PadGlyph)btn, cx - size * 0.5f, y, size, a);
+        return;
+    }
     auto P = [&]() { Text(FONT_BODY_BOLD, size * 0.6f, x + px(2), y + size * 0.15f, "+", Theme::TextDim.alpha(a)); x += plus + px(4); };
     if (mod == 1 || mod == 3) { x += UIK::Glyph(GL_LT, x, y, size, a) + px(2); P(); }
     if (mod == 2 || mod == 3) { x += UIK::Glyph(GL_RT, x, y, size, a) + px(2); P(); }
@@ -1012,7 +1037,7 @@ void DrawQuickbar(float x, float y, float w, float h, float a) {
     float gy = y + px(30);
     static const char* setN[3] = {"Set I", "Set II", "Set III"};
     // binding header
-    for (int s = 0; s < 12; s++) DrawBinding(s, gx + s * (tile + gap) + tile * 0.5f, gy - px(4), px(25), a);
+    for (int s = 0; s < 12; s++) DrawBinding(s, gx + s * (tile + gap) + tile * 0.5f, gy - px(4), px(R::Narrow(w) ? 19 : 25), a);
     gy += px(40);
     for (int b = 0; b < 3; b++) {
         float ry = gy + b * (tile + px(18));
@@ -1048,8 +1073,8 @@ void DrawQuickbar(float x, float y, float w, float h, float a) {
     Text(FONT_TITLE, px(30), bx, dy, nm.empty() ? "Empty slot" : nm.c_str(), (nm.empty() ? Theme::TextFaint : Theme::Gold).alpha(a));
     dy += px(50);
     std::string where = std::string(setN[HS.qbBank]) + ", slot " + std::to_string(HS.qbSlot + 1) + "   -   in play: ";
-    float ww = TextWidth(FONT_BODY, px(21), where.c_str());
-    Text(FONT_BODY, px(21), bx, dy, where.c_str(), Theme::TextDim.alpha(a));
+    float ww = TextWidth(FONT_BODY, ReadPx(21), where.c_str());
+    Text(FONT_BODY, ReadPx(21), bx, dy, where.c_str(), Theme::TextDim.alpha(a));
     DrawBinding(HS.qbSlot, bx + ww + px(60), dy - px(2), px(26), a);
     dy += px(46);
     if (HS.qbPlace) {
@@ -1057,11 +1082,11 @@ void DrawQuickbar(float x, float y, float w, float h, float a) {
         TextWrap(FONT_BODY_BOLD, px(21), bx, dy, w - px(160), t.c_str(), Theme::Friendly.alpha(a));
         return;
     }
-    TextWrap(FONT_BODY, px(19), bx, dy, w - px(160),
+    TextWrap(FONT_BODY, ReadPx(19), bx, dy, w - px(160),
              "Assign opens the game's quickbar menu: attack, special attacks, abilities, spells, party commands, actions and "
              "emotes; choose with the stick, A to pick, Y back. "
              "In play, hold LT or RT to reach the extra slots and use the d-pad up/down to switch sets.",
-             Theme::TextFaint.alpha(a));
+             (R::Narrow(w) ? Theme::TextDim : Theme::TextFaint).alpha(a));
 }
 }  // namespace
 
@@ -1141,7 +1166,7 @@ void Hub_Draw() {
     float a = 1 - (1 - t) * (1 - t);
     R::Rect(0, 0, (float)W(), (float)H(), Col(0, 0, 0, (int)(150 * a)));
     float w = fminf(px(1680), W() - px(60));
-    float h = fminf(px(880), H() - px(150));
+    float h = fminf(px(R::Narrow(w) ? 1060 : 880), H() - px(150));
     float x = (W() - w) * 0.5f, y = (H() - h) * 0.5f - px(30) + (1 - a) * px(20);
     UIK::Panel(x, y, w, h, px(20), a);
     DrawTabs(x, y + px(22), w, a);

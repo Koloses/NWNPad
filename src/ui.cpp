@@ -37,6 +37,7 @@
 static BOOL(WINAPI* o_SwapBuffers)(HDC) = nullptr;
 
 float UI_UserScale() { return g_cfg.uiScale > 0 ? g_cfg.uiScale : 1.0f; }
+float UI_HudUserScale() { return g_cfg.hudScale > 0 ? g_cfg.hudScale : UI_UserScale(); }
 int Config_CodePage() { return g_cfg.codepage; }
 
 bool UI_PanelHandled(void* panel) {
@@ -128,7 +129,7 @@ static void UI_Frame(HDC hdc) {
         bool hub = Hub_Open() && !Cursor_Active();
         bool loot = Loot_Active() && !Cursor_Active();
         bool store = Store_Active() && !Cursor_Active();
-        if (!Dialog_Active() && !Cursor_Active() && !hub && !loot && !store && !CharPanel_Active() && UI_PadPresent() && !Death_Active()) { HUD_Draw(); Party_Draw(); }
+        if (!Dialog_Active() && !Cursor_Active() && !hub && !loot && !store && !CharPanel_Active() && UI_PadPresent() && !Death_Active()) { R::UseHudScale(true); HUD_Draw(); Party_Draw(); R::UseHudScale(false); }
         Dialog_Draw();
         if (hub) Hub_Draw();
         if (loot) Loot_Draw();

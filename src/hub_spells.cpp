@@ -434,10 +434,10 @@ void DrawDetails(int id, float x, float y, float w, float h, float a, const std:
     float dh = y + h - cy - px(56);
     if (S.descFor != id) { S.descFor = id; S.descScroll = 0; }
     PushClip(x - px(4), cy, w + px(8), dh);
-    float full = TextWrap(FONT_BODY, px(18), 0, 0, w - px(16), si.desc.c_str(), Theme::Text, 0, 1.2f, true);
+    float full = TextWrap(FONT_BODY, ReadPx(18), 0, 0, w - px(16), si.desc.c_str(), Theme::Text, 0, 1.2f, true);
     float maxS = fmaxf(0.0f, full - dh + px(10));
     S.descScroll = fminf(fmaxf(S.descScroll, 0.0f), maxS);
-    TextWrap(FONT_BODY, px(18), x, cy - S.descScroll, w - px(16), si.desc.c_str(), Theme::Text.alpha(0.92f * a), 0, 1.2f);
+    TextWrap(FONT_BODY, ReadPx(18), x, cy - S.descScroll, w - px(16), si.desc.c_str(), Theme::Text.alpha(0.92f * a), 0, 1.2f);
     PopClip();
     if (maxS > 0) {
         float t2 = dh * dh / full;
@@ -448,7 +448,7 @@ void DrawDetails(int id, float x, float y, float w, float h, float a, const std:
 void DrawOverlay(float x, float y, float w, float h, float a) {
     R::Rect(x, y, w, h, Col(0, 0, 0, (int)(140 * a)));
     if (S.ov == OV_QUICKBAR) {
-        float tile = px(78), gap = px(10);
+        float gap = px(10), tile = fminf(px(78), (w - px(100) - gap * 11) / 12);
         float ow = tile * 12 + gap * 11 + px(80), oh = px(200) + 3 * (tile + px(14));
         float ox = x + (w - ow) * 0.5f, oy = y + (h - oh) * 0.5f;
         UIK::Panel(ox, oy, ow, oh, px(16), a);
@@ -541,8 +541,11 @@ void Draw(float x, float y, float w, float h, float a) {
     UIK::Glyph(GL_RT, tabsX + 10 * tabW + px(12), hy + px(6), px(28), a);
     float by = hy + px(64);
     // left: list
-    float dw = px(440);
-    float lx = px0, lw = w - dw - px(36) * 2 - px(30), ly = by + px(40), lh = y + h - px(20) - ly;
+    bool narrow = R::Narrow(w);
+    float dw = narrow ? w - px(72) : px(440);
+    float lx = px0, lw = narrow ? dw : w - dw - px(36) * 2 - px(30), ly = by + px(40), lh = y + h - px(20) - ly;
+    float detY = ly, detH = lh;
+    if (narrow) { lh = (detH - px(16)) * 0.4f; detY = ly + lh + px(16); detH -= lh + px(16); }
     std::string title = std::string(LevelName(S.lvl)) + (S.prepMode ? "  ·  Prepare" : "");
     Text(FONT_TITLE, px(22), lx, by, title.c_str(), Theme::GoldDim.alpha(a));
     if (!c.prepared) {
@@ -612,9 +615,9 @@ void Draw(float x, float y, float w, float h, float a) {
     PopClip();
     UIK::Scrollbar(lx + lw - px(8), ly + px(6), lh - px(12), S.scroll, vis, n);
     // right: details
-    float dx = lx + lw + px(30);
-    Text(FONT_TITLE, px(22), dx, by, "Details", Theme::GoldDim.alpha(a));
-    RoundRect(dx, ly, dw, lh, px(12), Col(8, 7, 6, (int)(120 * a)));
+    float dx = narrow ? lx : lx + lw + px(30);
+    if (!narrow) Text(FONT_TITLE, px(22), dx, by, "Details", Theme::GoldDim.alpha(a));
+    RoundRect(dx, detY, dw, detH, px(12), Col(8, 7, 6, (int)(120 * a)));
     int id = -1; std::string extra;
     if (S.prepMode && n > 0 && slots[S.sel].id >= 0) id = slots[S.sel].id;
     if (!S.prepMode && n > 0) {
@@ -624,9 +627,9 @@ void Draw(float x, float y, float w, float h, float a) {
         else snprintf(b, sizeof b, "%d casts left at this level", ent[S.sel].ready);
         extra = b;
     }
-    if (id >= 0) DrawDetails(id, dx + px(18), ly + px(18), dw - px(36), lh - px(18), a, extra);
+    if (id >= 0) DrawDetails(id, dx + px(18), detY + px(18), dw - px(36), detH - px(18), a, extra);
     // actions
-    float ay = ly + lh - px(46), ax = dx + px(20);
+    float ay = detY + detH - px(46), ax = dx + px(20);
     if (S.prepMode) {
         if (n > 0) {
             ax += UIK::Hint(GL_A, "Choose spell", ax, ay, px(28), a) + px(20);

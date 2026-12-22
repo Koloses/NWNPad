@@ -134,6 +134,7 @@ static bool InitGL() {
 
 extern bool Font_Init();     // font.cpp
 extern float UI_UserScale();
+extern float UI_HudUserScale();
 extern GLuint Font_Texture();
 
 // ---------------------------------------------------------------------------------------------
@@ -177,6 +178,19 @@ int W() { return g_w; }
 int H() { return g_h; }
 float S() { return g_scale; }
 float px(float v) { return v * g_scale; }
+void SetScale(float s) { g_scale = s; }
+
+// Scale for a layout that needs at least needW x needH units: the usual height-based value
+// (1.0 at 1080p, not below 0.8), lowered only when the window is too narrow or too short for it
+// (split screen).
+static float FitScale(float needW, float needH) {
+    float s = fmaxf(g_h / 1080.0f, 0.8f);
+    return fminf(s, fminf(g_w / needW, g_h / needH));
+}
+static float g_menuScale = 1.0f;
+void UseHudScale(bool on) {
+    g_scale = on ? FitScale(1050.0f, 720.0f) * UI_HudUserScale() : g_menuScale;
+}
 
 static GLint s_rfbo, s_prog, s_vao, s_abuf, s_tex, s_atex, s_fbo, s_vp[4], s_sc[4], s_bsrc, s_bdst, s_bsrca, s_bdsta, s_beq, s_beqa, s_sampler;
 static GLboolean s_blend, s_depth, s_cull, s_scissor, s_stencil, s_cmask[4], s_dmask;
@@ -188,9 +202,7 @@ bool Begin(int sw, int sh) {
         g_glReady = true;
     }
     g_w = sw > 0 ? sw : 1; g_h = sh > 0 ? sh : 1;
-    g_scale = (g_h / 1080.0f);
-    if (g_scale < 0.8f) g_scale = 0.8f;
-    g_scale *= UI_UserScale();
+    g_scale = g_menuScale = FitScale(1140.0f, 900.0f) * UI_UserScale();
     g_verts.clear(); g_batches.clear(); g_clips.clear(); g_clipStack.clear(); g_curClip = -1;
     return true;
 }

@@ -424,11 +424,12 @@ void Store_Draw() {
     float a = 1 - (1 - t) * (1 - t);
     R::Rect(0, 0, (float)W(), (float)H(), Col(0, 0, 0, (int)(130 * a)));
     float w = fminf(px(1760), W() - px(60));
-    float h = fminf(px(860), H() - px(150));
+    bool narrow = R::Narrow(w);
+    float h = fminf(px(narrow ? 1060 : 860), H() - px(150));
     float x = (W() - w) * 0.5f, y = (H() - h) * 0.5f - px(30) + (1 - a) * px(20);
     UIK::Panel(x, y, w, h, px(20), a);
-    float dw = px(400);
-    float colW = (w - px(36 * 2 + 30 * 2) - dw) * 0.5f;
+    float dw = narrow ? w - px(72) : px(400);
+    float colW = narrow ? (w - px(36 * 2 + 30)) * 0.5f : (w - px(36 * 2 + 30 * 2) - dw) * 0.5f;
     float lx = x + px(36), rx = lx + colW + px(30);
     // headers
     float hy = y + px(22);
@@ -486,11 +487,14 @@ void Store_Draw() {
     }
     float ly = ty + px(46);
     float lh = y + h - ly - px(24);
+    float detH = narrow ? fminf(px(320), lh * 0.45f) : 0;    // details under the two lists
+    lh -= narrow ? detH + px(16) : 0;
     DrawList(0, lx, ly, colW, lh, a);
     DrawList(1, rx, ly, colW, lh, a);
     {
-        float dx = rx + colW + px(30);
-        Text(FONT_TITLE, px(28), dx, hy, "Details", Theme::Gold.alpha(a));
+        float dx = narrow ? lx : rx + colW + px(30);
+        float dy = narrow ? ly + lh + px(16) : ly, dh = narrow ? detH : lh;
+        if (!narrow) Text(FONT_TITLE, px(28), dx, hy, "Details", Theme::Gold.alpha(a));
         auto& v = SS.col ? SS.pack : SS.wares;
         int si = SS.sel[SS.col];
         if (si >= 0 && si < (int)v.size()) {
@@ -498,7 +502,7 @@ void Store_Draw() {
             std::string extra;
             if (SS.col == 0) extra = "Price " + Gp(BuyPrice(v[si]));
             else { SellInfo sc = SellCheck(v[si]); extra = sc.why != SELL_OK ? std::string(SellWhyText(sc.why)) : "Sells for " + Gp(sc.price); }
-            UI_ItemDetails(v[si], dx, ly, dw, lh, a, ds, extra);
+            UI_ItemDetails(v[si], dx, dy, dw, dh, a, ds, extra);
         }
     }
     // toast

@@ -15,6 +15,7 @@ struct Config {
     float targetRange = 12.0f, interactRange = 5.0f;
     int rumble = 1;
     float uiScale = 0.0f;      // 0 = auto
+    float hudScale = 0.0f;     // 0 = auto (follows uiScale when that is set)
     int codepage = 0;          // 0 = auto (from game language)
     int hideCursorWithPad = 1;
 };

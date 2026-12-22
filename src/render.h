@@ -24,6 +24,11 @@ int W(); int H();
 const char* Renderer();                  // GL_RENDERER of the game's context
 float S();                               // ui scale (1.0 at 1080p)
 float px(float v);                       // scaled pixels
+void SetScale(float s);                  // temporary override (restore with the previous S())
+// long reading text (descriptions, help): larger in split-screen sized windows, where the ui scale is small
+inline float ReadPx(float v) { return px(v) * (W() < px(1460) ? 1.3f : 1.0f); }
+void UseHudScale(bool on);               // the HUD has its own scale: it sits in the corners and can be larger
+inline bool Narrow(float panelW) { return panelW < px(1400); }   // stack panes instead of side by side
 // shapes (anti-aliased, SDF)
 void RoundRect(float x, float y, float w, float h, float radius, Col c);
 void RoundRectGrad(float x, float y, float w, float h, float radius, Col top, Col bottom);
