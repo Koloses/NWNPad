@@ -88,6 +88,19 @@ on the creature / object under the pointer (or on the ground there), RB / LB cha
 Y targets yourself, B cancels. Used from a quick slot with a target selected, the item / spell goes
 straight to that target.
 
+**Helpful spells on quick slots:** buffs and heals (helpful in the game's `spells.2da`, from the
+spellbook, spell-like abilities or items) go on yourself with a tap, never on the enemy or chest you
+have targeted. Hold the slot's button to open the party picker: you and your companions / summons,
+stick or d-pad to choose, A casts, B cancels. Hostile spells go at the target as before; Dispel
+Magic, Silence and Darkness count as hostile here. Raise Dead / Resurrection go on the target when it
+is a fallen companion, otherwise the picker opens.
+
+**Quick slot actions:** in Start > Quickbar, LT sets what a tap of the selected slot does and RT what a
+hold does: Default (as above), Target, Self or Companion (with several companions the picker opens
+with just them), whenever what is in the slot can go there. The slot's ring shows the tap action
+(red target, green self, yellow companion) and turns to the hold action's colour while the button is
+held. The choice is kept per character in `NWNPad-quickslots.ini`.
+
 **Giving items:** item menu > Give to ... : the left stick pointer (or RB / LB) picks a creature, A
 gives. As with dragging the item onto them: your henchmen / companions drink a potion or use a
 healer's kit right away, anyone else gets a barter offer.
@@ -162,7 +175,7 @@ LB / RB switch tabs: Inventory, Character, Quickbar, Spells, Journal, Map, Syste
 * **Quickbar** - all 36 slots with the button that triggers each one. A opens the game's
   full assign wheel for the slot, also on a filled slot (attack, special attacks, abilities, cast,
   party commands, actions, emotes; the slot keeps its content if nothing is picked), X uses the
-  slot, Y makes the set active, Back clears it.
+  slot, Y makes the set active, Back clears it, LT / RT set the slot's tap / hold action.
 * **Spells** - spells of each casting class by level (LT / RT or d-pad left / right change the
   level, Y the class). A casts (then pick the target as usual), X puts the spell on the
   quickbar (choose the slot, A places it). Prepared casters (wizard, cleric ...) press View to

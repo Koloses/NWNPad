@@ -20,3 +20,10 @@ int QB_ModeState(int bank, int slot);
 void QB_NoteUsed(int bank, int slot);                  // a slot was activated (starts "switching")                     // open the game's "set button" radial menu
 // pad binding that triggers this slot in gameplay (e.g. "LT + X")
 void QB_Binding(int slot, int& modifier, int& button); // modifier: 0 none, 1 LT, 2 RT, 3 LT+RT; button: PadGlyph
+// what a quick slot does on a tap and on a hold, chosen per slot in the hub and kept per character
+// (NWNPad-quickslots.ini): default, at the target, on yourself, on a companion (when the slot's thing allows it)
+enum SlotAct { SA_DEFAULT, SA_TARGET, SA_SELF, SA_COMPANION, SA_COUNT };
+int QB_Act(int bank, int slot, bool hold);
+void QB_CycleAct(int bank, int slot, bool hold);
+const char* QB_ActName(int act);
+uint32_t QB_ActColor(int act);                         // 0xRRGGBB; 0 for default (no colour)

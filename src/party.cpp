@@ -1,4 +1,5 @@
-// NWNPad - party command wheel (left stick click): orders for henchmen, companions and summons
+// NWNPad - party command wheel (left stick click): orders for henchmen, companions and summons;
+// party picker: who a helpful spell from a quick slot goes on (you and your associates)
 #include "party.h"
 #include "uikit.h"
 #include "render.h"
@@ -9,6 +10,9 @@
 #include "control.h"
 #include "pad.h"
 #include "log.h"
+#include "hud.h"
+#include "twoda.h"
+#include "quickbar.h"
 #include <cmath>
 #include <string>
 #include <vector>
@@ -88,11 +92,97 @@ void Do(int i) {
         break;
     }
 }
+// ---- party picker ----
+struct Pick { bool open = false, companions = false; int bank = 0, slot = 0, spell = -1, hover = 0; double t = 0; std::vector<uint32_t> ids; } g_pick;
+
+void PickClose() { g_pick.open = false; }
+bool PickInput() {
+    void* pl = Player();
+    if (!pl || g_pad.Pressed(PB_B)) { PickClose(); return true; }
+    // you and your associates; the dead only for spells that can't go on the living alike (raise dead)
+    bool raise = g_pick.spell >= 0 && !(TDA("spells").Int(g_pick.spell, "TargetType", 3) & 1);
+    g_pick.ids.clear();
+    if (!g_pick.companions && !raise) g_pick.ids.push_back(Id(pl));
+    for (void* m : GD::PartyMembers(pl)) {
+        if (g_pick.ids.size() >= 8) break;
+        if (raise || !GD::IsDead(m)) g_pick.ids.push_back(Id(m));
+    }
+    int n = (int)g_pick.ids.size();
+    if (n == 0) { PickClose(); return true; }
+    float x = g_pad.lx, y = g_pad.ly;
+    if (fabsf(g_pad.rx) + fabsf(g_pad.ry) > fabsf(x) + fabsf(y)) { x = g_pad.rx; y = g_pad.ry; }
+    if (x * x + y * y > 0.35f * 0.35f) {
+        float ang = atan2f(x, y);                    // 0 = up, clockwise
+        if (ang < 0) ang += 6.2831853f;
+        g_pick.hover = (int)floorf(ang / (6.2831853f / n) + 0.5f) % n;
+    }
+    if (g_pad.Pressed(PB_DRIGHT) || g_pad.Pressed(PB_DDOWN)) g_pick.hover = (g_pick.hover + 1) % n;
+    if (g_pad.Pressed(PB_DLEFT) || g_pad.Pressed(PB_DUP)) g_pick.hover = (g_pick.hover + n - 1) % n;
+    if (g_pick.hover >= n) g_pick.hover = 0;
+    if (g_pad.Pressed(PB_A)) {
+        uint32_t id = g_pick.ids[g_pick.hover];
+        Log("party pick: spell %d on %08x", g_pick.spell, id);
+        PickClose();
+        Control_CastQuickSlotOn(g_pick.bank, g_pick.slot, id);
+    }
+    return true;
+}
+
+void PickDraw() {
+    void* pl = Player();
+    int n = (int)g_pick.ids.size();
+    if (!pl || n == 0) return;
+    float t = (float)fmin(1.0, (g_pad.now - g_pick.t) / 0.12);
+    float a = 1 - (1 - t) * (1 - t);
+    float cx = W() * 0.5f, cy = H() * 0.5f;
+    float R0 = px(190);
+    Circle(cx, cy, R0 + px(70), Col(0, 0, 0, (int)(110 * a)));
+    Ring(cx, cy, R0, px(1.5f), Theme::Line.alpha(0.5f * a));
+    for (int i = 0; i < n; i++) {
+        void* c = GetObj(g_pick.ids[i]);
+        if (!c) continue;
+        float ang = i * 6.2831853f / n;
+        float ix = cx + sinf(ang) * R0, iy = cy - cosf(ang) * R0;
+        bool on = i == g_pick.hover;
+        float r = px(on ? 50 : 42);
+        if (on) Circle(ix, iy, r + px(5), Theme::Sel0.alpha(a));
+        HUD_Portrait(c, ix, iy, r, px(4), false);
+        if (on) Ring(ix, iy, r + px(5), px(2.5f), Theme::LineStrong.alpha(a));
+    }
+    // centre: the spell, and who it goes on
+    Circle(cx, cy, px(92), Col(14, 12, 10, (int)(235 * a)));
+    Ring(cx, cy, px(92), px(1.5f), Theme::Line.alpha(a));
+    if (!QB_DrawItem(g_pick.bank, g_pick.slot, cx - px(24), cy - px(80), px(48), a, true))
+        if (uint32_t tex = QB_Icon(g_pick.bank, g_pick.slot))
+            ImageRounded(tex, cx - px(22), cy - px(78), px(44), px(44), px(6), Col().alpha(a));
+    std::string spell = QB_Name(g_pick.bank, g_pick.slot);
+    float fs = px(17);
+    if (TextWidth(FONT_BODY, fs, spell.c_str()) > px(160)) fs = px(14);
+    TextCentered(FONT_BODY, fs, cx, cy - px(26), spell.c_str(), Theme::GoldDim.alpha(a));
+    if (g_pick.hover < n) {
+        uint32_t id = g_pick.ids[g_pick.hover];
+        std::string who = id == Id(pl) ? "Yourself" : GD::ObjName(id);
+        fs = px(21);
+        if (TextWidth(FONT_BODY_BOLD, fs, who.c_str()) > px(170)) fs = px(17);
+        TextCentered(FONT_BODY_BOLD, fs, cx, cy + px(4), who.c_str(), Theme::Text.alpha(a));
+    }
+    HintItem h[] = {{GL_LS, "Choose"}, {GL_A, "Cast"}, {GL_B, "Cancel"}};
+    UI_DrawHints(h, 3, a);
+}
 }  // namespace
 
-bool Party_Open() { return g_open; }
+void Party_PickCast(int bank, int slot, int spell, bool companionsOnly) {
+    g_open = false;
+    g_pick = Pick();
+    g_pick.open = true; g_pick.companions = companionsOnly;
+    g_pick.bank = bank; g_pick.slot = slot; g_pick.spell = spell; g_pick.t = g_pad.now;
+    Log("party pick for quick slot %d/%d spell %d", bank, slot, spell);
+}
+
+bool Party_Open() { return g_open || g_pick.open; }
 
 bool Party_Input() {
+    if (g_pick.open) return PickInput();
     if (!g_open) {
         if (g_pad.Pressed(PB_LS) && Player() && !g_ctl.radialOpen && !g_ctl.inActionTargetMode) {
             g_open = true; g_hover = -1; g_openTime = g_pad.now;
@@ -115,6 +205,7 @@ bool Party_Input() {
 }
 
 void Party_Draw() {
+    if (g_pick.open) { PickDraw(); return; }
     if (!g_open) return;
     float t = (float)fmin(1.0, (g_pad.now - g_openTime) / 0.12);
     float a = 1 - (1 - t) * (1 - t);

@@ -14,6 +14,7 @@
 #include <windows.h>
 #include <cstring>
 #include <map>
+#include "gamedata.h"
 
 using namespace G;
 
@@ -200,4 +201,75 @@ void QB_Binding(int slot, int& mod, int& btn) {
     static const int m[12] = {0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3};
     static const int g[12] = {GL_X, GL_Y, GL_B, GL_X, GL_Y, GL_B, GL_A, GL_X, GL_Y, GL_B, GL_A, GL_A};
     mod = m[slot % 12]; btn = g[slot % 12];
+}
+
+// ---- tap / hold actions per slot ----
+namespace {
+struct Acts { uint8_t tap = 0, hold = 0; };
+Acts g_acts[36];
+std::string g_actChar;            // character the table belongs to ("" = not loaded)
+double g_actCheck = -10;
+std::string ActsIni() {
+    char p[MAX_PATH] = {};
+    GetModuleFileNameA(nullptr, p, MAX_PATH);
+    if (char* e = strrchr(p, '\\')) *e = 0;
+    return std::string(p) + "\\NWNPad-quickslots.ini";
+}
+std::string ActsSection() {
+    void* pl = Player();
+    std::string n = pl ? GD::ObjName(Id(pl)) : std::string();
+    for (auto& c : n) if (c == '[' || c == ']' || c == '=' || c == ';') c = '_';
+    return n;
+}
+void ActsSync() {
+    if (g_pad.now - g_actCheck < 2.0 && !g_actChar.empty()) return;
+    g_actCheck = g_pad.now;
+    std::string sec = ActsSection();
+    if (sec == g_actChar) return;
+    g_actChar = sec;
+    for (auto& a : g_acts) a = Acts();
+    if (sec.empty()) return;
+    std::string ini = ActsIni();
+    for (int i = 0; i < 36; i++) {
+        char k[8], v[8] = {};
+        snprintf(k, sizeof k, "%d", i + 1);
+        GetPrivateProfileStringA(sec.c_str(), k, "", v, sizeof v, ini.c_str());
+        if (v[0] >= '0' && v[0] < '0' + SA_COUNT) g_acts[i].tap = v[0] - '0';
+        if (v[0] && v[1] >= '0' && v[1] < '0' + SA_COUNT) g_acts[i].hold = v[1] - '0';
+    }
+}
+}  // namespace
+
+int QB_Act(int bank, int slot, bool hold) {
+    int i = bank * 12 + slot;
+    if (i < 0 || i >= 36) return SA_DEFAULT;
+    ActsSync();
+    return hold ? g_acts[i].hold : g_acts[i].tap;
+}
+
+void QB_CycleAct(int bank, int slot, bool hold) {
+    int i = bank * 12 + slot;
+    if (i < 0 || i >= 36) return;
+    ActsSync();
+    if (g_actChar.empty()) return;
+    uint8_t& a = hold ? g_acts[i].hold : g_acts[i].tap;
+    a = (a + 1) % SA_COUNT;
+    char k[8], v[8];
+    snprintf(k, sizeof k, "%d", i + 1);
+    snprintf(v, sizeof v, "%d%d", g_acts[i].tap, g_acts[i].hold);
+    WritePrivateProfileStringA(g_actChar.c_str(), k, g_acts[i].tap || g_acts[i].hold ? v : nullptr, ActsIni().c_str());
+}
+
+const char* QB_ActName(int act) {
+    static const char* n[SA_COUNT] = {"Default", "Target", "Self", "Companion"};
+    return act >= 0 && act < SA_COUNT ? n[act] : n[0];
+}
+
+uint32_t QB_ActColor(int act) {
+    switch (act) {
+    case SA_TARGET: return 0xe2463c;
+    case SA_SELF: return 0x4cd35a;
+    case SA_COMPANION: return 0xfff01e;       // lemon, apart from the UI's gold and the mode ring's amber
+    }
+    return 0;
 }

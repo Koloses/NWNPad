@@ -149,6 +149,8 @@ void PortraitCircle(void* cre, float cx, float cy, float r, float hpRing, bool b
 }
 }  // namespace
 
+void HUD_Portrait(void* cre, float cx, float cy, float r, float hpRing, bool big) { PortraitCircle(cre, cx, cy, r, hpRing, big); }
+
 void HUD_InstallHooks() {
     o_AppendToMsgBuffer = (decltype(o_AppendToMsgBuffer))Hook_Create(VA_AppendToMsgBuffer, (void*)hk_AppendToMsgBuffer, "AppendToMsgBuffer");
     HMODULE exe = GetModuleHandleA(nullptr);
@@ -335,7 +337,10 @@ static void DrawSlot(int bank, int slot, PadGlyph g, float cx, float cy, float r
     if (type == 1 && QB_DrawItem(bank, slot, cx - r, cy - r, r * 2, disabled ? 0.5f : 1.0f, true)) {}
     else if (tex) ImageRounded(tex, cx - r * 0.78f, cy - r * 0.78f, r * 1.56f, r * 1.56f, r * 0.78f, disabled ? Col(110, 110, 110, 200) : Col(255, 255, 255, 255));
     else if (!type) TextCentered(FONT_BODY, r * 0.6f, cx, cy - r * 0.42f, "-", Theme::TextFaint);
-    Ring(cx, cy, r, px(2), active ? Theme::LineStrong : Theme::Line);
+    // the slot's tap action in its ring colour; while its button is held, the hold action's
+    uint32_t ac = QB_ActColor(QB_Act(bank, slot, Control_HeldSlot(bank, slot)));
+    if (ac) Ring(cx, cy, r, px(3.5f), Col(ac >> 16, (ac >> 8) & 255, ac & 255));
+    else Ring(cx, cy, r, px(2), active ? Theme::LineStrong : Theme::Line);
     // modes: on = steady bright ring, switching = ring sweeping round until the next combat round
     int ms = QB_ModeState(bank, slot);
     if (ms == 2) {

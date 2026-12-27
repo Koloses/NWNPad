@@ -525,6 +525,11 @@ void QuickbarInput() {
     if (g_pad.Repeat(PB_DUP) || g_pad.Repeat(PB_LUP)) HS.qbBank = (HS.qbBank + 2) % 3;
     if (g_pad.Repeat(PB_DDOWN) || g_pad.Repeat(PB_LDOWN)) HS.qbBank = (HS.qbBank + 1) % 3;
     if (g_pad.Pressed(PB_A)) QB_Edit(HS.qbBank, HS.qbSlot);
+    if ((g_pad.Pressed(PB_LT) || g_pad.Pressed(PB_RT)) && !QB_Empty(HS.qbBank, HS.qbSlot)) {
+        bool hold = g_pad.Pressed(PB_RT);
+        QB_CycleAct(HS.qbBank, HS.qbSlot, hold);
+        Toast(std::string(hold ? "Hold: " : "Tap: ") + QB_ActName(QB_Act(HS.qbBank, HS.qbSlot, hold)));
+    }
     if (g_pad.Pressed(PB_BACK) && !QB_Empty(HS.qbBank, HS.qbSlot)) QB_Clear(HS.qbBank, HS.qbSlot);
     if (g_pad.Pressed(PB_X) && !QB_Empty(HS.qbBank, HS.qbSlot)) { Hub_Close(); Control_ClickQuickSlot(HS.qbBank, HS.qbSlot); }
     if (g_pad.Pressed(PB_Y)) { g_ctl.quickBank = HS.qbBank; Toast(std::string("Active set: ") + (HS.qbBank == 0 ? "I" : HS.qbBank == 1 ? "II" : "III")); }
@@ -1029,6 +1034,9 @@ void DrawQuickbar(float x, float y, float w, float h, float a) {
             if (QB_DrawItem(b, s, tx + tile * 0.1f, ry + tile * 0.1f, tile * 0.8f, (dis ? 0.5f : 1.0f) * a)) {}
             else if (tex) ImageRounded(tex, tx + tile * 0.1f, ry + tile * 0.1f, tile * 0.8f, tile * 0.8f, px(8), (dis ? Col(120, 120, 120) : Col(255, 255, 255)).alpha(a));
             else if (!QB_Empty(b, s)) TextCentered(FONT_TITLE, px(28), tx + tile * 0.5f, ry + tile * 0.28f, "?", Theme::GoldDim.alpha(a));
+            uint32_t ac = QB_ActColor(QB_Act(b, s, false)), hc = QB_ActColor(QB_Act(b, s, true));
+            if (ac) RoundRectBorder(tx, ry, tile, tile, px(10), px(3), Col(ac >> 16, (ac >> 8) & 255, ac & 255).alpha(a));
+            if (hc) RoundRect(tx + tile * 0.3f, ry + tile - px(7), tile * 0.4f, px(5), px(2.5f), Col(hc >> 16, (hc >> 8) & 255, hc & 255).alpha(a));
             int ms = QB_ModeState(b, s);
             if (ms == 2) RoundRectBorder(tx + px(2), ry + px(2), tile - px(4), tile - px(4), px(9), px(3), Col(255, 196, 70).alpha(a));
             else if (ms == 3) RoundRectBorder(tx + px(2), ry + px(2), tile - px(4), tile - px(4), px(9), px(2), Col(255, 196, 70).alpha((0.4f + 0.4f * sinf((float)g_pad.now * 6.0f)) * a));
@@ -1051,6 +1059,19 @@ void DrawQuickbar(float x, float y, float w, float h, float a) {
     float ww = TextWidth(FONT_BODY, px(21), where.c_str());
     Text(FONT_BODY, px(21), bx, dy, where.c_str(), Theme::TextDim.alpha(a));
     DrawBinding(HS.qbSlot, bx + ww + px(60), dy - px(2), px(26), a);
+    if (!nm.empty() && !HS.qbPlace) {
+        // tap / hold actions, each in its colour
+        float ax = bx + ww + px(200);
+        for (int h = 0; h < 2; h++) {
+            int act = QB_Act(HS.qbBank, HS.qbSlot, h == 1);
+            uint32_t c = QB_ActColor(act);
+            ax += UIK::Glyph(h ? GL_RT : GL_LT, ax, dy - px(2), px(26), a) + px(8);
+            std::string t = std::string(h ? "Hold: " : "Tap: ") + QB_ActName(act);
+            Col tc = c ? Col(c >> 16, (c >> 8) & 255, c & 255) : Theme::Text;
+            Text(FONT_BODY_BOLD, px(21), ax, dy, t.c_str(), tc.alpha(a));
+            ax += TextWidth(FONT_BODY_BOLD, px(21), t.c_str()) + px(36);
+        }
+    }
     dy += px(46);
     if (HS.qbPlace) {
         std::string t = "Choose a slot for " + HS.qbPlaceName + (nm.empty() ? "" : "  (replaces what is there; a weapon on a weapon makes a pair)");
@@ -1060,7 +1081,9 @@ void DrawQuickbar(float x, float y, float w, float h, float a) {
     TextWrap(FONT_BODY, px(19), bx, dy, w - px(160),
              "Assign opens the game's quickbar menu: attack, special attacks, abilities, spells, party commands, actions and "
              "emotes; choose with the stick, A to pick, Y back. "
-             "In play, hold LT or RT to reach the extra slots and use the d-pad up/down to switch sets.",
+             "In play, hold LT or RT to reach the extra slots and use the d-pad up/down to switch sets. "
+             "LT / RT here set what a tap and a hold of the slot do: Default (helpful spells on yourself, hold to pick "
+             "from your party), Target, Self or Companion, when what is in the slot can go there.",
              Theme::TextFaint.alpha(a));
 }
 }  // namespace
@@ -1191,7 +1214,11 @@ void Hub_Draw() {
         hints[n++] = {GL_A, "Assign"};
         hints[n++] = {GL_X, "Use"};
         hints[n++] = {GL_Y, "Make active"};
-        if (!QB_Empty(HS.qbBank, HS.qbSlot)) hints[n++] = {GL_BACK, "Clear"};
+        if (!QB_Empty(HS.qbBank, HS.qbSlot)) {
+            hints[n++] = {GL_LT, "Tap action"};
+            hints[n++] = {GL_RT, "Hold action"};
+            hints[n++] = {GL_BACK, "Clear"};
+        }
     }
     bool hasB = false;
     for (int i = 0; i < n; i++) if (hints[i].g == GL_B) hasB = true;

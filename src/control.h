@@ -20,6 +20,10 @@ struct ControlState {
 };
 extern ControlState g_ctl;
 void Control_ClickQuickSlot(int bank, int slot);
+void Control_CastQuickSlotOn(int bank, int slot, uint32_t target);   // its target mode goes to this object
+int Control_QuickSlotSpell(int bank, int slot);                       // spells.2da row it casts, -1 none
+bool Control_SpellCanPick(int spell);                                 // helpful, can go on others
+bool Control_HeldSlot(int bank, int slot);                            // its button is held (tap or hold not decided yet)
 void Control_StartGive(uint32_t item, const char* name);
 const char* Control_GiveName();
 void* Control_QuickButton(int bank, int slot);

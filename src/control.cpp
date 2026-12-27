@@ -14,6 +14,7 @@
 #include "hub.h"
 #include "gamedata.h"
 #include "questmark.h"
+#include "party.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -99,15 +100,70 @@ void* Control_QuickButton(int bank, int slot) {
 static double g_quickSlotTime = -10;
 static std::string g_giveName;
 static double g_giveStart = 0;
-void Control_ClickQuickSlot(int bank, int slot) {
+
+// ---- spells from quick slots ----
+// what a quick slot casts (spells.2da row): a spell or spell-like ability (types 2 / 44: menu id +0x110, spell
+// id in its low 16 bits) or an item's cast-spell property (type 1: item +0xec, property index low byte of +0x118)
+static int ItemPropSpell(uint32_t itemId, int idx) {
+    void* it = Inv::ItemById(itemId);
+    int n = it ? F<int>(it, 0x1f4) : 0;
+    if (idx < 0 || idx >= n) return -1;
+    const uint8_t* p = F<const uint8_t*>(it, 0x1f8) + idx * 0x30;
+    if (F<uint16_t>(p, 0) != 15) return -1;                      // cast spell
+    return TDA("iprp_spells").Int(F<uint16_t>(p, 2), "SpellIndex", -1);
+}
+int Control_QuickSlotSpell(int bank, int slot) {
+    void* b = Control_QuickButton(bank, slot);
+    if (!b) return -1;
+    uint8_t t = F<uint8_t>(b, 0x140);
+    if (t == 2 || t == 44) return (int)(F<uint64_t>(b, 0x110) & 0xffff);
+    if (t == 1) {
+        void* it = Inv::ItemById(F<uint32_t>(b, 0xec));
+        if (it && F<int>(it, 0x40) == 49) return -1;              // potions: drunk by whoever uses them
+        return ItemPropSpell(F<uint32_t>(b, 0xec), F<int>(b, 0x118) & 0xff);
+    }
+    return -1;
+}
+// where a spell may go: spells.2da TargetType (1 self, 2 creature, 4 ground, 8 item, 0x10 door, 0x20 placeable,
+// 0x40 trigger), -1 unknown. A helpful spell that can go on a creature is meant for one, not for a chest or door.
+static int SpellMask(int spell) {
+    if (spell < 0) return -1;
+    const std::string& t = TDA("spells").Get(spell, "TargetType");
+    if (t.empty()) return -1;
+    int mask = (int)strtol(t.c_str(), nullptr, 0);
+    if (TDA("spells").Int(spell, "HostileSetting", 0) == 0 && (mask & 3)) mask &= ~(0x10 | 0x20 | 0x40);
+    return mask;
+}
+// helpful spells (HostileSetting 0) go on yourself or on someone you pick; hostile ones at the target. Dispelling,
+// silence and darkness count as helpful in spells.2da but are cast at enemies.
+enum { SU_OTHER, SU_HOSTILE, SU_HELP };
+static int SpellUse(int spell) {
+    int mask = SpellMask(spell);
+    if (mask < 0 || !(mask & 3)) return SU_OTHER;
+    static const char* atEnemies[] = {"Dispel_Magic", "Lesser_Dispel", "Greater_Dispelling", "Mordenkainens_Disjunction",
+                                      "Silence", "Darkness"};
+    const std::string& label = TDA("spells").Get(spell, "Label");
+    for (const char* l : atEnemies) if (label == l) return SU_HOSTILE;
+    return TDA("spells").Int(spell, "HostileSetting", 0) ? SU_HOSTILE : SU_HELP;
+}
+bool Control_SpellCanPick(int spell) { return SpellUse(spell) == SU_HELP && (SpellMask(spell) & 2); }
+
+// the quick slot cast waiting for the game's target mode: its spell and who it goes to (0: as the spell decides)
+static int g_qsSpell = -1;
+static uint32_t g_qsTarget = 0;
+static void ClickQuickSlot(int bank, int slot, uint32_t target) {
     void* b = Control_QuickButton(bank, slot);
     if (!b) return;
     Log("quickslot bank %d slot %d", bank, slot);
     QB_NoteUsed(bank, slot);
+    g_qsSpell = Control_QuickSlotSpell(bank, slot);
+    g_qsTarget = target;
     typedef void (*fn)(void*);
     ((fn)A(VA_QuickButton_HandleLeftButton))(b);
-    g_quickSlotTime = g_pad.now;      // a target mode that starts now goes to the current target
+    g_quickSlotTime = g_pad.now;      // a target mode that starts now goes to the target chosen here
 }
+void Control_ClickQuickSlot(int bank, int slot) { ClickQuickSlot(bank, slot, 0); }
+void Control_CastQuickSlotOn(int bank, int slot, uint32_t target) { ClickQuickSlot(bank, slot, target); }
 
 // camera forward direction on the ground plane
 static void CamForward(void* player, float& fx, float& fy) {
@@ -412,25 +468,12 @@ static void RadialControl(void* radial) {
     if (g_pad.Pressed(PB_Y)) GuiKey(0x33, 1);     // centre = back to parent menu
 }
 
-// what an item power in target mode may be used on: spells.2da TargetType of the spell it casts
-// (1 self, 2 creature, 4 ground, 8 item, 0x10 door, 0x20 placeable, 0x40 trigger); -1 not known (spells
-// from the spellbook, other powers). The item property mode is the one with its handler at +0xf8.
+// what the power in target mode may be used on: the quick slot's spell, or for an item power used from elsewhere
+// (the item property mode, its handler at +0xf8) the spell of that property; -1 not known
 static int ActionTargetMask(void* at) {
+    if (g_pad.now - g_quickSlotTime < 0.6 && g_qsSpell >= 0) return SpellMask(g_qsSpell);
     if (!at || F<uintptr_t>(at, 0xf8) != A(0x1407039b0)) return -1;
-    void* it = Inv::ItemById(F<uint32_t>(at, 0x150));
-    int idx = F<uint8_t>(at, 0x154);                            // low byte: the property (byte 2: its sub-entry)
-    int n = it ? F<int>(it, 0x1f4) : 0;
-    if (idx < 0 || idx >= n) return -1;
-    const uint8_t* p = F<const uint8_t*>(it, 0x1f8) + idx * 0x30;
-    if (F<uint16_t>(p, 0) != 15) return -1;                      // cast spell
-    int spell = TDA("iprp_spells").Int(F<uint16_t>(p, 2), "SpellIndex", -1);
-    const std::string& t = TDA("spells").Get(spell, "TargetType");
-    if (t.empty()) return -1;
-    int mask = (int)strtol(t.c_str(), nullptr, 0);
-    // a helpful spell that can go on a creature (invisibility, haste, cure ...) is meant for one, not for the
-    // chest or door that happens to be the target
-    if (TDA("spells").Int(spell, "HostileSetting", 0) == 0 && (mask & 3)) mask &= ~(0x10 | 0x20 | 0x40);
-    return mask;
+    return SpellMask(ItemPropSpell(F<uint32_t>(at, 0x150), F<uint8_t>(at, 0x154)));
 }
 static bool TargetFits(int mask, void* obj) {
     if (mask < 0 || !obj) return true;
@@ -448,9 +491,22 @@ static void ActionTargetControl(void* player, void* at) {
     typedef void (*fn)(void*);
     auto On = [&](void* obj, Vec3 p, int kind) { WithHitOverride(obj, p, kind, [&] { ((fn)A(VA_ActionTarget_LMouseDown))(at); }); };
     int mask = ActionTargetMask(at);
-    // used from a quick slot with a target selected: straight at that target, or on yourself when the
-    // power can't go on it (a ring of invisibility with a chest in front of you)
+    // used from a quick slot: on whoever was picked; a helpful spell on yourself; anything else straight at the
+    // target when it can go there, or on yourself when it can't (a ring power with a chest in front of you)
     if (g_pad.now - g_quickSlotTime < 0.6) {
+        void* picked = g_qsTarget ? GetObj(g_qsTarget) : nullptr;
+        if (picked && (picked == player ? mask < 0 || (mask & 1) : TargetFits(mask, picked))) {
+            g_quickSlotTime = -10;
+            Log("quick slot on picked %08x", g_qsTarget);
+            On(picked, Pos(picked), 2);
+            return;
+        }
+        if (SpellUse(g_qsSpell) == SU_HELP && (mask & 1)) {
+            g_quickSlotTime = -10;
+            Log("quick slot helpful spell %d on yourself", g_qsSpell);
+            On(player, Pos(player), 2);
+            return;
+        }
         void* obj = g_ctl.softTarget && g_ctl.softTarget != Id(player) ? GetObj(g_ctl.softTarget) : nullptr;
         if (obj && TargetFits(mask, obj)) {
             g_quickSlotTime = -10;
@@ -458,7 +514,7 @@ static void ActionTargetControl(void* player, void* at) {
             On(obj, Pos(obj), 2);
             return;
         }
-        if (mask >= 0 && (mask & 1)) {
+        if (mask >= 0 && (mask & 1) && SpellUse(g_qsSpell) != SU_HOSTILE) {
             g_quickSlotTime = -10;
             Log("quick slot on yourself (targets %#x)", mask);
             On(player, Pos(player), 2);
@@ -519,26 +575,82 @@ static void GiveControl(void* player) {
     }
 }
 
+// Quick slot actions, chosen per slot for a tap and for a hold (QB_Act): default, at the target, on yourself, on
+// a companion. Default tap: a helpful spell on yourself (one that can't go on you, raise dead, at the target when
+// it fits, else the picker); anything else as the game does. Default hold: the party picker for helpful spells
+// that can go on others. A slot without a hold action fires on the press.
+static struct { int bank = -1, slot = -1; uint32_t btn = 0; double t = 0; } g_hold;
+const double HOLD_PICK = 0.35;
+bool Control_HeldSlot(int bank, int slot) { return g_hold.slot == slot && g_hold.bank == bank; }
+static void DoSlotAct(int bank, int slot, int act, bool hold) {
+    void* pl = Player();
+    int spell = Control_QuickSlotSpell(bank, slot);
+    if (!pl) return;
+    switch (act) {
+    case SA_TARGET: {
+        void* t = g_ctl.softTarget && g_ctl.softTarget != Id(pl) ? GetObj(g_ctl.softTarget) : nullptr;
+        ClickQuickSlot(bank, slot, t ? Id(t) : 0);
+        return;
+    }
+    case SA_SELF: ClickQuickSlot(bank, slot, Id(pl)); return;
+    case SA_COMPANION: {
+        bool raise = spell >= 0 && !(SpellMask(spell) & 1) && (SpellMask(spell) & 2);
+        std::vector<uint32_t> c;
+        for (void* m : GD::PartyMembers(pl)) if (raise || !GD::IsDead(m)) c.push_back(Id(m));
+        if (c.size() == 1) ClickQuickSlot(bank, slot, c[0]);
+        else if (c.size() > 1) Party_PickCast(bank, slot, spell, true);
+        else ClickQuickSlot(bank, slot, 0);
+        return;
+    }
+    }
+    if (hold) { Party_PickCast(bank, slot, spell, false); return; }
+    if (Control_SpellCanPick(spell) && !(SpellMask(spell) & 1)) {
+        void* t = g_ctl.softTarget ? GetObj(g_ctl.softTarget) : nullptr;
+        if (!(t && Type(t) == OT_CREATURE && GD::Reaction(t) != 2)) { Party_PickCast(bank, slot, spell, false); return; }
+    }
+    ClickQuickSlot(bank, slot, 0);
+}
+static void PressQuickSlot(int bank, int slot, uint32_t btn) {
+    void* b = Control_QuickButton(bank, slot);
+    if (!b || !F<uint8_t>(b, 0x140)) return;
+    bool disabled = (F<uint32_t>(b, 8) & 1) != 0;
+    bool holdable = QB_Act(bank, slot, true) != SA_DEFAULT || Control_SpellCanPick(Control_QuickSlotSpell(bank, slot));
+    if (disabled || !holdable) { DoSlotAct(bank, slot, QB_Act(bank, slot, false), false); return; }
+    g_hold = {bank, slot, btn, g_pad.now};
+}
 static void QuickSlots() {
+    if (g_hold.slot >= 0) {
+        if (g_pad.now - g_hold.t > 1.0) g_hold.slot = -1;        // the game took the input meanwhile
+        else if (!g_pad.Down(g_hold.btn)) {
+            int bank = g_hold.bank, slot = g_hold.slot;
+            g_hold.slot = -1;
+            if (g_pad.now - g_hold.t < HOLD_PICK) DoSlotAct(bank, slot, QB_Act(bank, slot, false), false);
+        } else if (g_pad.now - g_hold.t >= HOLD_PICK) {
+            int bank = g_hold.bank, slot = g_hold.slot;
+            g_hold.slot = -1;
+            DoSlotAct(bank, slot, QB_Act(bank, slot, true), true);
+        }
+        return;
+    }
     int bank = g_ctl.quickBank;
     bool lt = g_pad.Down(PB_LT), rt = g_pad.Down(PB_RT);
     struct M { uint32_t btn; int slot; };
     if (lt && rt) {
-        if (g_pad.Pressed(PB_A)) Control_ClickQuickSlot(bank, 11);
+        if (g_pad.Pressed(PB_A)) PressQuickSlot(bank, 11, PB_A);
         return;
     }
     if (lt) {
         const M m[] = {{PB_X, 3}, {PB_Y, 4}, {PB_B, 5}, {PB_A, 6}};
-        for (auto& e : m) if (g_pad.Pressed(e.btn)) Control_ClickQuickSlot(bank, e.slot);
+        for (auto& e : m) if (g_pad.Pressed(e.btn)) PressQuickSlot(bank, e.slot, e.btn);
         return;
     }
     if (rt) {
         const M m[] = {{PB_X, 7}, {PB_Y, 8}, {PB_B, 9}, {PB_A, 10}};
-        for (auto& e : m) if (g_pad.Pressed(e.btn)) Control_ClickQuickSlot(bank, e.slot);
+        for (auto& e : m) if (g_pad.Pressed(e.btn)) PressQuickSlot(bank, e.slot, e.btn);
         return;
     }
     const M m[] = {{PB_X, 0}, {PB_Y, 1}, {PB_B, 2}};
-    for (auto& e : m) if (g_pad.Pressed(e.btn)) Control_ClickQuickSlot(bank, e.slot);
+    for (auto& e : m) if (g_pad.Pressed(e.btn)) PressQuickSlot(bank, e.slot, e.btn);
 }
 
 // ---------------------------------------------------------------------------------------------
