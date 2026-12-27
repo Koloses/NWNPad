@@ -99,7 +99,9 @@ is a fallen companion, otherwise the picker opens.
 hold does: Default (as above), Target, Self or Companion (with several companions the picker opens
 with just them), whenever what is in the slot can go there. The slot's ring shows the tap action
 (red target, green self, yellow companion) and turns to the hold action's colour while the button is
-held. The choice is kept per character in `NWNPad-quickslots.ini`.
+held. The choice is kept per character in `NWNPad-quickslots.ini`. Potions: Companion has your companion
+drink it, Target the targeted companion (anyone else: you drink it), Default / Self you. A healer's kit
+goes where the action says.
 
 **Giving items:** item menu > Give to ... : the left stick pointer (or RB / LB) picks a creature, A
 gives. As with dragging the item onto them: your henchmen / companions drink a potion or use a

@@ -112,6 +112,14 @@ static int ItemPropSpell(uint32_t itemId, int idx) {
     if (F<uint16_t>(p, 0) != 15) return -1;                      // cast spell
     return TDA("iprp_spells").Int(F<uint16_t>(p, 2), "SpellIndex", -1);
 }
+static bool IsPotion(void* item) { int b = F<int>(item, 0x40); return b == 49 || b == 104; }     // potion, crafted potion
+// a potion on the slot (none: 0)
+static uint32_t SlotPotion(void* button) {
+    if (!button || F<uint8_t>(button, 0x140) != 1) return 0;
+    uint32_t id = F<uint32_t>(button, 0xec);
+    void* it = Inv::ItemById(id);
+    return it && IsPotion(it) ? id : 0;
+}
 int Control_QuickSlotSpell(int bank, int slot) {
     void* b = Control_QuickButton(bank, slot);
     if (!b) return -1;
@@ -119,7 +127,7 @@ int Control_QuickSlotSpell(int bank, int slot) {
     if (t == 2 || t == 44) return (int)(F<uint64_t>(b, 0x110) & 0xffff);
     if (t == 1) {
         void* it = Inv::ItemById(F<uint32_t>(b, 0xec));
-        if (it && F<int>(it, 0x40) == 49) return -1;              // potions: drunk by whoever uses them
+        if (it && IsPotion(it)) return -1;                       // potions: drunk, not cast
         return ItemPropSpell(F<uint32_t>(b, 0xec), F<int>(b, 0x118) & 0xff);
     }
     return -1;
@@ -154,6 +162,19 @@ static uint32_t g_qsTarget = 0;
 static void ClickQuickSlot(int bank, int slot, uint32_t target) {
     void* b = Control_QuickButton(bank, slot);
     if (!b) return;
+    // a potion for one of your associates: they drink it (as when giving it to them); anyone else: you do
+    void* pl = Player();
+    void* who = target ? GetObj(target) : nullptr;
+    if (uint32_t potion = SlotPotion(b)) {
+        if (pl && who && who != pl && Type(who) == OT_CREATURE && GD::MasterId(who) == Id(pl) && !GD::IsDead(who)) {
+            float pos[3] = {0, 0, 0};
+            Log("quickslot bank %d slot %d: %08x drinks %08x", bank, slot, target, potion);
+            typedef void (*fn)(void*, uint32_t, uint32_t, uint32_t, float*);
+            ((fn)A(0x140805740))(pl, potion, 0u | (0xffu << 16), target, pos);
+            return;
+        }
+        target = 0;
+    }
     Log("quickslot bank %d slot %d", bank, slot);
     QB_NoteUsed(bank, slot);
     g_qsSpell = Control_QuickSlotSpell(bank, slot);
@@ -550,7 +571,7 @@ static void GiveTo(void* player, void* target, uint32_t itemId) {
     int base = F<int>(it, 0x40);
     uint32_t tid = Id(target);
     bool mine = F<int>(target, 0x274) != 0 && F<uint32_t>(target, 0x270) == Id(player);
-    if (mine && (base == 49 || base == 104)) {
+    if (mine && (base == 49 || base == 104 || base == 39)) {
         float pos[3] = {0, 0, 0};
         Log("give: %08x uses %08x", tid, itemId);
         typedef void (*fn)(void*, uint32_t, uint32_t, uint32_t, float*);
